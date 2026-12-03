@@ -1,40 +1,59 @@
 package cl.duoc.zaror.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import cl.duoc.zaror.data.Movimiento
-import cl.duoc.zaror.data.Rol
-import cl.duoc.zaror.data.TipoMovimiento
-import cl.duoc.zaror.data.comoPesos
+import cl.duoc.zaror.model.Movimiento
+import cl.duoc.zaror.model.ResumenFinanciero
+import cl.duoc.zaror.model.Rol
+import cl.duoc.zaror.model.TipoMovimiento
+import cl.duoc.zaror.ui.components.CampoFecha
+import cl.duoc.zaror.util.AlmacenComprobantes
+import cl.duoc.zaror.util.Comprobantes
+import cl.duoc.zaror.util.comoPesos
 import cl.duoc.zaror.viewmodel.FinanzasViewModel
-import cl.duoc.zaror.viewmodel.ResumenFinanciero
 import cl.duoc.zaror.viewmodel.SesionViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,9 +66,16 @@ fun FinanzasScreen(
     val movimientos by vm.movimientos.collectAsState()
     val resumen by vm.resumen.collectAsState()
     val error by vm.error.collectAsState()
-    var mostrarForm by remember { mutableStateOf(false) }
 
-    val puedeRegistrar = rol == Rol.TESORERIA
+    var mostrarForm by remember { mutableStateOf(false) }
+    var enEdicion by remember { mutableStateOf<Movimiento?>(null) }
+    var porEliminar by remember { mutableStateOf<Movimiento?>(null) }
+    var verComprobante by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) { vm.limpiarError() }
+
+    // Todos pueden consultar las finanzas (transparencia); solo tesorería las modifica.
+    val puedeModificar = rol == Rol.TESORERIA
 
     Scaffold(
         topBar = {
@@ -59,9 +85,10 @@ fun FinanzasScreen(
             )
         },
         floatingActionButton = {
-            if (puedeRegistrar) {
+            if (puedeModificar) {
                 FloatingActionButton(onClick = {
                     vm.limpiarError()
+                    enEdicion = null
                     mostrarForm = true
                 }) {
                     Text("+", style = MaterialTheme.typography.headlineMedium)
@@ -77,20 +104,98 @@ fun FinanzasScreen(
                 modifier = Modifier.padding(vertical = 8.dp)
             )
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(movimientos.sortedByDescending { it.fecha }, key = { it.id }) { MovimientoItem(it) }
+                items(movimientos, key = { it.id }) { movimiento ->
+                    MovimientoItem(
+                        m = movimiento,
+                        puedeModificar = puedeModificar,
+                        onEditar = {
+                            vm.limpiarError()
+                            enEdicion = movimiento
+                            mostrarForm = true
+                        },
+                        onEliminar = { porEliminar = movimiento },
+                        onVerComprobante = { verComprobante = movimiento.comprobante }
+                    )
+                }
             }
         }
     }
 
     if (mostrarForm) {
         FormMovimiento(
+            inicial = enEdicion,
             error = error,
-            onCancelar = { mostrarForm = false },
-            onGuardar = { tipo, concepto, monto, fecha ->
-                vm.registrar(tipo, concepto, monto, fecha) { mostrarForm = false }
+            almacen = vm.almacen,
+            onCancelar = { tomadas ->
+                // Se descartan las fotos tomadas durante este formulario.
+                tomadas.forEach { vm.almacen.borrar(it) }
+                mostrarForm = false
+            },
+            onGuardar = { tipo, concepto, monto, fecha, comprobante, tomadas ->
+                val movimiento = enEdicion
+                val alTerminar = {
+                    // Se borran las fotos tomadas que no quedaron y la foto antigua si fue reemplazada o quitada.
+                    Comprobantes.sobrantes(tomadas, comprobante).forEach { vm.almacen.borrar(it) }
+                    val original = movimiento?.comprobante
+                    if (original != null && original != comprobante) vm.almacen.borrar(original)
+                    mostrarForm = false
+                }
+                if (movimiento == null) {
+                    vm.registrar(tipo, concepto, monto, fecha, comprobante, alTerminar)
+                } else {
+                    vm.editar(movimiento.id, tipo, concepto, monto, fecha, comprobante, alTerminar)
+                }
             }
         )
     }
+
+    porEliminar?.let { movimiento ->
+        AlertDialog(
+            onDismissRequest = { porEliminar = null },
+            title = { Text("Eliminar movimiento") },
+            text = { Text("¿Seguro que quieres eliminar \"${movimiento.concepto}\" por ${movimiento.monto.comoPesos()}?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.eliminar(movimiento)
+                    porEliminar = null
+                }) { Text("Eliminar") }
+            },
+            dismissButton = { TextButton(onClick = { porEliminar = null }) { Text("Cancelar") } }
+        )
+    }
+
+    verComprobante?.let { nombre ->
+        DialogComprobante(nombre, vm.almacen, onCerrar = { verComprobante = null })
+    }
+}
+
+/** Carga la foto fuera del hilo principal; null mientras carga o si el archivo ya no existe. */
+@Composable
+private fun cargarFoto(nombre: String?, almacen: AlmacenComprobantes): Bitmap? =
+    produceState<Bitmap?>(initialValue = null, nombre) {
+        value = withContext(Dispatchers.IO) { almacen.cargar(nombre) }
+    }.value
+
+@Composable
+private fun DialogComprobante(nombre: String, almacen: AlmacenComprobantes, onCerrar: () -> Unit) {
+    val foto = cargarFoto(nombre, almacen)
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { Text("Comprobante") },
+        text = {
+            if (foto != null) {
+                Image(
+                    bitmap = foto.asImageBitmap(),
+                    contentDescription = "Foto del comprobante",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                Text("Cargando o no disponible…")
+            }
+        },
+        confirmButton = { TextButton(onClick = onCerrar) { Text("Cerrar") } }
+    )
 }
 
 @Composable
@@ -106,39 +211,96 @@ private fun ResumenCard(resumen: ResumenFinanciero) {
 }
 
 @Composable
-private fun MovimientoItem(m: Movimiento) {
+private fun MovimientoItem(
+    m: Movimiento,
+    puedeModificar: Boolean,
+    onEditar: () -> Unit,
+    onEliminar: () -> Unit,
+    onVerComprobante: () -> Unit
+) {
     Card(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.padding(16.dp).fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(m.concepto, style = MaterialTheme.typography.titleSmall)
-                Text("${m.tipo.etiqueta} · ${m.fecha}", style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.padding(16.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(m.concepto, style = MaterialTheme.typography.titleSmall)
+                    Text("${m.tipo.etiqueta} · ${m.fecha}", style = MaterialTheme.typography.bodySmall)
+                }
+                val signo = if (m.tipo == TipoMovimiento.INGRESO) "+" else "-"
+                Text("$signo${m.monto.comoPesos()}", style = MaterialTheme.typography.titleMedium)
             }
-            val signo = if (m.tipo == TipoMovimiento.INGRESO) "+" else "-"
-            Text("$signo${m.monto.comoPesos()}", style = MaterialTheme.typography.titleMedium)
+            if (m.comprobante != null) {
+                TextButton(onClick = onVerComprobante) { Text("Ver comprobante") }
+            }
+            if (puedeModificar) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onEditar) { Text("Editar") }
+                    TextButton(onClick = onEliminar) { Text("Eliminar") }
+                }
+            }
         }
     }
 }
 
+/** Formulario para registrar un movimiento nuevo ([inicial] es null) o editar uno existente. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FormMovimiento(
+    inicial: Movimiento?,
     error: String?,
-    onCancelar: () -> Unit,
-    onGuardar: (tipo: TipoMovimiento, concepto: String, monto: String, fecha: String) -> Unit
+    almacen: AlmacenComprobantes,
+    onCancelar: (tomadas: List<String>) -> Unit,
+    onGuardar: (
+        tipo: TipoMovimiento, concepto: String, monto: String, fecha: String,
+        comprobante: String?, tomadas: List<String>
+    ) -> Unit
 ) {
-    var tipo by remember { mutableStateOf(TipoMovimiento.INGRESO) }
-    var concepto by remember { mutableStateOf("") }
-    var monto by remember { mutableStateOf("") }
-    var fecha by remember { mutableStateOf("") }
+    var tipo by remember { mutableStateOf(inicial?.tipo ?: TipoMovimiento.INGRESO) }
+    var concepto by remember { mutableStateOf(inicial?.concepto ?: "") }
+    var monto by remember { mutableStateOf(inicial?.monto?.toString() ?: "") }
+    var fecha by remember { mutableStateOf(inicial?.fecha ?: "") }
+
+    // Foto elegida, fotos tomadas en este formulario y foto en curso (sobreviven a rotar la pantalla).
+    var comprobante by rememberSaveable { mutableStateOf(inicial?.comprobante) }
+    var tomadas by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var pendiente by rememberSaveable { mutableStateOf<String?>(null) }
+    var errorFoto by remember { mutableStateOf<String?>(null) }
+
+    val camara = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { exito ->
+        val nombre = pendiente
+        pendiente = null
+        if (nombre != null) {
+            if (exito && almacen.existe(nombre)) {
+                comprobante = nombre
+                tomadas = tomadas + nombre
+            } else {
+                almacen.borrar(nombre) // el usuario canceló la cámara
+            }
+        }
+    }
+    val tomarFoto = {
+        errorFoto = null
+        val nombre = almacen.nombreNuevo()
+        pendiente = nombre
+        try {
+            camara.launch(almacen.uriParaCamara(nombre))
+        } catch (e: ActivityNotFoundException) {
+            pendiente = null
+            errorFoto = "No se encontró una app de cámara en este dispositivo"
+        }
+    }
+    val foto = cargarFoto(comprobante, almacen)
 
     AlertDialog(
-        onDismissRequest = onCancelar,
-        title = { Text("Registrar movimiento") },
+        onDismissRequest = { onCancelar(tomadas) },
+        title = { Text(if (inicial == null) "Registrar movimiento" else "Editar movimiento") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TipoMovimiento.values().forEach { t ->
                         FilterChip(
@@ -148,22 +310,50 @@ private fun FormMovimiento(
                         )
                     }
                 }
-                OutlinedTextField(concepto, { concepto = it }, label = { Text("Concepto") })
                 OutlinedTextField(
-                    monto, { monto = it },
+                    value = concepto,
+                    onValueChange = { concepto = it },
+                    label = { Text("Concepto") }
+                )
+                OutlinedTextField(
+                    value = monto,
+                    onValueChange = { monto = it },
                     label = { Text("Monto (CLP)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
-                OutlinedTextField(fecha, { fecha = it }, label = { Text("Fecha (AAAA-MM-DD)") }, singleLine = true)
+                CampoFecha(valor = fecha, etiqueta = "Fecha", onCambio = { fecha = it })
+
+                Text("Comprobante (opcional)", style = MaterialTheme.typography.titleSmall)
+                if (foto != null) {
+                    Image(
+                        bitmap = foto.asImageBitmap(),
+                        contentDescription = "Foto del comprobante",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { tomarFoto() }) {
+                        Text(if (comprobante == null) "Tomar foto" else "Cambiar foto")
+                    }
+                    if (comprobante != null) {
+                        TextButton(onClick = { comprobante = null }) { Text("Quitar") }
+                    }
+                }
+                if (errorFoto != null) {
+                    Text(errorFoto!!, color = MaterialTheme.colorScheme.error)
+                }
                 if (error != null) {
                     Text(error, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onGuardar(tipo, concepto, monto.trim(), fecha.trim()) }) { Text("Guardar") }
+            TextButton(onClick = { onGuardar(tipo, concepto, monto.trim(), fecha, comprobante, tomadas) }) {
+                Text("Guardar")
+            }
         },
-        dismissButton = { TextButton(onClick = onCancelar) { Text("Cancelar") } }
+        dismissButton = { TextButton(onClick = { onCancelar(tomadas) }) { Text("Cancelar") } }
     )
 }

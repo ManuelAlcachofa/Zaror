@@ -13,3 +13,9 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Firma de la app (NO subir a GitHub)
+keystore.properties
+/keystore/
+*.jks
+*.keystore

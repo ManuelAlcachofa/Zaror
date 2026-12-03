@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
+import cl.duoc.zaror.model.Reserva
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -29,14 +30,7 @@ interface ReservaDao {
 
     @Update
     suspend fun actualizar(reserva: Reserva)
-}
 
-@Dao
-interface MovimientoDao {
-
-    @Query("SELECT * FROM movimientos ORDER BY fecha DESC, id DESC")
-    fun observarTodos(): Flow<List<Movimiento>>
-
-    @Insert
-    suspend fun insertar(movimiento: Movimiento)
+    @Query("DELETE FROM reservas WHERE id = :id")
+    suspend fun eliminar(id: Int)
 }

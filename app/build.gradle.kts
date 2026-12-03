@@ -1,4 +1,5 @@
 import org.gradle.accessors.dm.LibrariesForLibs
+import java.util.Properties
 
 
 plugins {
@@ -6,6 +7,13 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
+
+// Datos de firma del APK: viven en keystore.properties (ignorado por git).
+val propsFirma = Properties().apply {
+    val archivo = rootProject.file("keystore.properties")
+    if (archivo.exists()) archivo.inputStream().use { load(it) }
+}
+
 
 android {
     namespace = "cl.duoc.zaror"
@@ -23,11 +31,23 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            if (propsFirma.isNotEmpty()) {
+                storeFile = rootProject.file(propsFirma.getProperty("storeFile"))
+                storePassword = propsFirma.getProperty("storePassword")
+                keyAlias = propsFirma.getProperty("keyAlias")
+                keyPassword = propsFirma.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (propsFirma.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                // Desactivado: con R8 activo la app se cerraba al abrir en el celular.
+                enable = false
             }
         }
     }

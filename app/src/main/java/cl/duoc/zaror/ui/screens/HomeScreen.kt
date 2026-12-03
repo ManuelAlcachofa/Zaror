@@ -1,5 +1,9 @@
 package cl.duoc.zaror.ui.screens
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,10 +17,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import cl.duoc.zaror.model.Rol
 import cl.duoc.zaror.viewmodel.SesionViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -25,10 +31,18 @@ fun HomeScreen(
     sesion: SesionViewModel,
     onReservas: () -> Unit,
     onFinanzas: () -> Unit,
+    onInforme: () -> Unit,
+    onUsuarios: () -> Unit,
     onSalir: () -> Unit
 ) {
     val nombre by sesion.nombre.collectAsState()
     val rol by sesion.rol.collectAsState()
+
+    // Android 13+ exige pedir permiso para mostrar notificaciones (si ya está concedido no pregunta).
+    val pedirPermiso = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33) pedirPermiso.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     Scaffold(
         topBar = {
@@ -54,6 +68,22 @@ fun HomeScreen(
                 Column(Modifier.padding(16.dp)) {
                     Text("Finanzas y transparencia", style = MaterialTheme.typography.titleMedium)
                     Text("Ingresos, gastos y saldo de la Junta")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Card(onClick = onInforme, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Informe mensual", style = MaterialTheme.typography.titleMedium)
+                    Text("Rendición de cuentas mes a mes")
+                }
+            }
+            if (rol == Rol.DIRECTIVA) {
+                Spacer(Modifier.height(12.dp))
+                Card(onClick = onUsuarios, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Usuarios", style = MaterialTheme.typography.titleMedium)
+                        Text("Crear, editar y eliminar cuentas")
+                    }
                 }
             }
         }
