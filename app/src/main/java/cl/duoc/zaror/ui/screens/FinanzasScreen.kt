@@ -71,6 +71,9 @@ fun FinanzasScreen(
     var enEdicion by remember { mutableStateOf<Movimiento?>(null) }
     var porEliminar by remember { mutableStateOf<Movimiento?>(null) }
     var verComprobante by remember { mutableStateOf<String?>(null) }
+    var mostrarServidor by remember { mutableStateOf(false) }
+    val mensajeSync by vm.mensajeSync.collectAsState()
+    val sincronizando by vm.sincronizando.collectAsState()
 
     LaunchedEffect(Unit) { vm.limpiarError() }
 
@@ -98,6 +101,18 @@ fun FinanzasScreen(
     ) { inner ->
         Column(Modifier.padding(inner).padding(horizontal = 16.dp)) {
             ResumenCard(resumen)
+            if (puedeModificar) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = vm::sincronizar, enabled = !sincronizando) {
+                        Text(if (sincronizando) "Sincronizando…" else "Sincronizar con servidor")
+                    }
+                    TextButton(onClick = { mostrarServidor = true }) { Text("Servidor") }
+                }
+                mensajeSync?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
             Text(
                 "Movimientos",
                 style = MaterialTheme.typography.titleMedium,
@@ -164,9 +179,46 @@ fun FinanzasScreen(
         )
     }
 
+    if (mostrarServidor) {
+        DialogServidor(
+            direccionActual = vm.direccionServidor,
+            onGuardar = {
+                vm.guardarDireccionServidor(it)
+                mostrarServidor = false
+            },
+            onCancelar = { mostrarServidor = false }
+        )
+    }
+
     verComprobante?.let { nombre ->
         DialogComprobante(nombre, vm.almacen, onCerrar = { verComprobante = null })
     }
+}
+
+/** Pide la dirección del servidor: en el emulador 10.0.2.2:8080; en un celular, la IP del PC en la red. */
+@Composable
+private fun DialogServidor(direccionActual: String, onGuardar: (String) -> Unit, onCancelar: () -> Unit) {
+    var direccion by remember { mutableStateOf(direccionActual) }
+    AlertDialog(
+        onDismissRequest = onCancelar,
+        title = { Text("Dirección del servidor") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = direccion,
+                    onValueChange = { direccion = it },
+                    label = { Text("IP:puerto") },
+                    singleLine = true
+                )
+                Text(
+                    "Emulador: 10.0.2.2:8080. Celular: la IP de tu PC, por ejemplo 192.168.1.5:8080.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onGuardar(direccion) }) { Text("Guardar") } },
+        dismissButton = { TextButton(onClick = onCancelar) { Text("Cancelar") } }
+    )
 }
 
 /** Carga la foto fuera del hilo principal; null mientras carga o si el archivo ya no existe. */

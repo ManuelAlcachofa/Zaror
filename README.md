@@ -15,6 +15,8 @@ Todos los datos son **ficticios** y la app **no incluye pasarelas de pago**.
 | **Finanzas** | Ingresos, gastos y saldo visibles para todos (transparencia). Solo tesorería registra, edita y elimina movimientos. |
 | **Comprobantes** | Tesorería adjunta una foto con la cámara a cada movimiento; cualquier perfil puede verla. |
 | **Informe mensual** | Resumen de ingresos, gastos y saldo por mes, con opción de compartirlo como texto. |
+| **Indicadores económicos** | El Inicio muestra la UF y el dólar del día desde la API pública `mindicador.cl` (Retrofit). Sin conexión muestra el último valor guardado. |
+| **Microservicio** | Tesorería sincroniza los movimientos con un servicio Spring Boot (repositorio `backend_zaror`). Si el servidor no responde, la app sigue funcionando con su base local. |
 | **Usuarios** | La directiva crea, edita y elimina cuentas. Siempre queda al menos una directiva. |
 | **Notificaciones** | Aviso al confirmar o rechazar una reserva, al registrar un pago y recordatorio el día anterior a un arriendo confirmado (09:00). |
 
@@ -58,7 +60,7 @@ ui/ (Compose)  →  viewmodel/  →  data/Repositorio  →  Room (DAOs)
 
 ## Tecnologías
 
-Kotlin 2.2 · Jetpack Compose · Material 3 · Navigation Compose · Room (con KSP) · ViewModel + StateFlow · FileProvider (cámara) · AlarmManager y notificaciones locales.
+Kotlin 2.2 · Jetpack Compose · Material 3 · Navigation Compose · Room (con KSP) · ViewModel + StateFlow · Retrofit + Gson · FileProvider (cámara) · AlarmManager y notificaciones locales.
 
 Requisitos: Android 8.0 (API 26) o superior.
 
@@ -75,6 +77,14 @@ resumen financiero, informe mensual, comprobantes, textos y recordatorios, y las
 repositorio (reservas sin solapes, permisos, usuarios, movimientos).
 Se ejecutan con *Run* sobre la carpeta `test` o con `./gradlew test`.
 No cubren la interfaz ni el SQL de Room.
+
+## Microservicio de finanzas (Spring Boot)
+
+Vive en un repositorio aparte: **`backend_zaror`** (ver su README para ejecutarlo y la lista de endpoints).
+
+1. Levantar el servicio en el PC (`http://localhost:8080`).
+2. En la app, entrar como `tesorero` → *Finanzas* → **Sincronizar con servidor**.
+3. Con el emulador, la dirección por defecto (`10.0.2.2:8080`) funciona. En un celular, botón **Servidor** e ingresar la IP del PC.
 
 ## Generar el APK firmado (release)
 
@@ -95,4 +105,5 @@ No cubren la interfaz ni el SQL de Room.
 - Las claves se guardan en texto plano: es una demo académica. En producción irían cifradas con hash y sal.
 - Los datos viven solo en el teléfono (Room). Las notificaciones se muestran en el mismo dispositivo donde ocurre la acción.
 - Los recordatorios programados se pierden si el teléfono se reinicia.
-- Un backend (Spring Boot + Retrofit) queda como trabajo futuro: el `Repositorio` permite reemplazar Room por una API sin cambiar las pantallas.
+- La sincronización con el microservicio solo envía y recibe movimientos nuevos; editar o eliminar en la app no se refleja en el servidor, y las fotos no se envían.
+- El servicio no tiene autenticación y la app usa `http` sin cifrar (`usesCleartextTraffic`): es una demo local, no para producción.

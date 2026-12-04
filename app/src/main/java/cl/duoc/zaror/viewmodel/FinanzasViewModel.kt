@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cl.duoc.zaror.data.Repositorio
+import cl.duoc.zaror.data.remoto.ConfigServidor
+import cl.duoc.zaror.data.remoto.SincronizadorFinanzas
 import cl.duoc.zaror.model.Movimiento
 import cl.duoc.zaror.model.ResumenFinanciero
 import cl.duoc.zaror.model.TipoMovimiento
@@ -24,6 +26,32 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     /** Almacén de fotos; la pantalla lo usa para crear, mostrar y descartar comprobantes. */
     val almacen = AlmacenComprobantes(app)
     private val notificador = Notificador(app)
+
+    private val config = ConfigServidor(app)
+    private val sincronizador = SincronizadorFinanzas(repo, config)
+
+    private val _mensajeSync = MutableStateFlow<String?>(null)
+    val mensajeSync: StateFlow<String?> = _mensajeSync.asStateFlow()
+
+    private val _sincronizando = MutableStateFlow(false)
+    val sincronizando: StateFlow<Boolean> = _sincronizando.asStateFlow()
+
+    val direccionServidor: String get() = config.direccion
+
+    fun guardarDireccionServidor(direccion: String) {
+        config.direccion = direccion
+        _mensajeSync.value = null
+    }
+
+    /** Sincroniza con el microservicio Spring Boot (solo se llama desde tesorería). */
+    fun sincronizar() {
+        if (_sincronizando.value) return
+        viewModelScope.launch {
+            _sincronizando.value = true
+            _mensajeSync.value = sincronizador.sincronizar()
+            _sincronizando.value = false
+        }
+    }
 
     val movimientos = repo.movimientos
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
