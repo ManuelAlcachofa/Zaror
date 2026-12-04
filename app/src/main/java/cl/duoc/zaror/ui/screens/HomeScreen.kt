@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -23,12 +25,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cl.duoc.zaror.model.Rol
+import cl.duoc.zaror.util.comoPesosConDecimales
+import cl.duoc.zaror.viewmodel.IndicadoresViewModel
 import cl.duoc.zaror.viewmodel.SesionViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     sesion: SesionViewModel,
+    indicadores: IndicadoresViewModel,
     onReservas: () -> Unit,
     onFinanzas: () -> Unit,
     onInforme: () -> Unit,
@@ -37,6 +42,7 @@ fun HomeScreen(
 ) {
     val nombre by sesion.nombre.collectAsState()
     val rol by sesion.rol.collectAsState()
+    val estadoIndicadores by indicadores.estado.collectAsState()
 
     // Android 13+ exige pedir permiso para mostrar notificaciones (si ya está concedido no pregunta).
     val pedirPermiso = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -52,10 +58,34 @@ fun HomeScreen(
             )
         }
     ) { inner ->
-        Column(Modifier.padding(inner).padding(16.dp)) {
+        Column(Modifier.padding(inner).padding(16.dp).verticalScroll(rememberScrollState())) {
             Text("Hola, $nombre", style = MaterialTheme.typography.headlineSmall)
             Text("Perfil: ${rol?.etiqueta ?: ""}", style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Indicadores económicos", style = MaterialTheme.typography.titleMedium)
+                    val datos = estadoIndicadores.indicadores
+                    when {
+                        datos != null -> {
+                            Text("UF: ${datos.uf.comoPesosConDecimales()}")
+                            Text("Dólar: ${datos.dolar.comoPesosConDecimales()}")
+                            Text(
+                                if (estadoIndicadores.desdeCache) "Sin conexión: último valor guardado (${datos.fecha})"
+                                else "Actualizado: ${datos.fecha}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        estadoIndicadores.cargando -> Text("Cargando…")
+                        else -> Text("Sin conexión y sin datos guardados todavía.")
+                    }
+                    TextButton(onClick = indicadores::actualizar, enabled = !estadoIndicadores.cargando) {
+                        Text(if (estadoIndicadores.cargando) "Actualizando…" else "Actualizar")
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
 
             Card(onClick = onReservas, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
