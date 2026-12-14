@@ -8,18 +8,30 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 
-/** Endpoints del microservicio de finanzas (Spring Boot). */
-interface FinanzasApi {
+/** Endpoints del microservicio Spring Boot (repositorio backend_zaror). */
+interface ServidorApi {
+
+    @GET("api/usuarios")
+    suspend fun listarUsuarios(): List<UsuarioDto>
+
+    @POST("api/usuarios")
+    suspend fun crearUsuario(@Body usuario: UsuarioDto): UsuarioDto
+
+    @GET("api/reservas")
+    suspend fun listarReservas(): List<ReservaDto>
+
+    @POST("api/reservas")
+    suspend fun crearReserva(@Body reserva: ReservaDto): ReservaDto
 
     @GET("api/movimientos")
-    suspend fun listar(): List<MovimientoDto>
+    suspend fun listarMovimientos(): List<MovimientoDto>
 
     @POST("api/movimientos")
-    suspend fun crear(@Body movimiento: MovimientoDto): MovimientoDto
+    suspend fun crearMovimiento(@Body movimiento: MovimientoDto): MovimientoDto
 
     companion object {
         /** La dirección la elige el usuario, por eso el cliente se arma en cada sincronización. */
-        fun crear(urlBase: String): FinanzasApi {
+        fun crear(urlBase: String): ServidorApi {
             val cliente = OkHttpClient.Builder()
                 .connectTimeout(5, TimeUnit.SECONDS)
                 .readTimeout(8, TimeUnit.SECONDS)
@@ -29,7 +41,7 @@ interface FinanzasApi {
                 .client(cliente)
                 .addConverterFactory(GsonConverterFactory.create())
                 .build()
-                .create(FinanzasApi::class.java)
+                .create(ServidorApi::class.java)
         }
     }
 }

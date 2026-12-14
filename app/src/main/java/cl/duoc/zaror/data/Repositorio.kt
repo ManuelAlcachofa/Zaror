@@ -63,7 +63,15 @@ class Repositorio(
         return null
     }
 
+    /** Guarda un usuario que llegó del servidor (mismas reglas que crearlo a mano). */
+    suspend fun importarUsuario(u: Usuario): String? = crearUsuario(u.nombre, u.nombreUsuario, u.clave, u.rol)
+
     // ---------- Reservas ----------
+
+    /** Guarda una reserva que llegó del servidor, respetando su estado (no pasa por la regla de solapes). */
+    suspend fun importarReserva(reserva: Reserva) {
+        reservaDao.insertar(reserva.copy(id = 0))
+    }
 
     suspend fun solicitarReserva(
         usuarioId: Int, vecino: String, fecha: String, inicio: String, fin: String, motivo: String

@@ -17,6 +17,7 @@ import cl.duoc.zaror.viewmodel.IndicadoresViewModel
 import cl.duoc.zaror.viewmodel.InformeViewModel
 import cl.duoc.zaror.viewmodel.ReservasViewModel
 import cl.duoc.zaror.viewmodel.SesionViewModel
+import cl.duoc.zaror.viewmodel.SincronizacionViewModel
 import cl.duoc.zaror.viewmodel.UsuariosViewModel
 
 @Composable
@@ -28,6 +29,7 @@ fun AppNav() {
     val usuariosVm: UsuariosViewModel = viewModel()
     val informeVm: InformeViewModel = viewModel()
     val indicadoresVm: IndicadoresViewModel = viewModel()
+    val sincronizacionVm: SincronizacionViewModel = viewModel()
 
     NavHost(navController = nav, startDestination = "login") {
         composable("login") {
@@ -52,6 +54,7 @@ fun AppNav() {
             HomeScreen(
                 sesion = sesion,
                 indicadores = indicadoresVm,
+                sincronizacion = sincronizacionVm,
                 onReservas = { nav.navigate("reservas") },
                 onFinanzas = { nav.navigate("finanzas") },
                 onInforme = { nav.navigate("informe") },
